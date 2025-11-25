@@ -1,0 +1,636 @@
+You are my engineering lead. Build an MVP called **AI Wallet Guard** — a Polygon-mainnet user-facing web app that protects wallets from scam tokens, rug-pulls, suspicious contracts and risky transactions using on-chain heuristics + AI classification and natural-language explanations. Provide a complete plan, code scaffolding, and runnable example code for the following:
+
+1. Product Requirements Document (MVP-first) including goals, success metrics, personas, user journeys, features (MVP + v2), non-functional requirements (security, privacy, scalability).
+2. Full tech stack recommendation (frontend, backend, AI, blockchain access, DB, infra, CI/CD), with specific libraries and example config for Polygon mainnet wallet connection.
+3. Architecture diagram and step-by-step implementation tasks (ordered), including environment variables/secrets to obtain (Alchemy/QuickNode RPC, OpenAI API key, optional Sentinel/Blocknative).
+4. Database schema for users, wallets, analysis results, contracts, risk-scores; include sample SQL/NoSQL models.
+5. Smart-contract read-only patterns & safe-checks to call on-chain data (ABI usage, multicall, token metadata standards).
+6. Detailed API endpoints (REST or GraphQL) with request/response examples for: wallet connect, fetch on-chain history, run risk analysis, return report, and subscribe for alerts.
+7. Concrete AI design: which LLM tasks to use, exact prompts/templates for classification, summarization, and explanation; include few-shot examples and deterministic output format (JSON schema) the backend will parse.
+8. Risk scoring algorithm: deterministic heuristics (on-chain features) + LLM outputs with weighting — provide pseudocode and a worked example for a token.
+9. Security considerations and threat model (including malicious contracts, phishing UI, private key handling — we will never ask for private keys).
+10. Local dev and deployment: docker-compose, environment variables, example GitHub Actions CI for tests & deploy to Vercel (frontend) and Railway/Render/AWS (backend). Provide instructions for verifying smart contracts on Polygon block explorers.
+11. Include production notes: monitoring, observability, rate limits, cost-optimization and an optional roadmap for v2 features (auto-alerts, wallet health dashboard, integrations with wallet providers, token watchlists).
+12. Provide sample React code that connects to Polygon mainnet using Wagmi + RainbowKit or WalletConnect, displays wallet address, and shows how to call backend to analyze the wallet (include `npm` install list and minimal runnable component).
+13. Provide sample Node.js/Express endpoint that: accepts an address, fetches recent txs via Alchemy/QuickNode, calls AI prompt for risk scoring, computes final risk score, stores result to DB and returns JSON.
+
+Return everything in clear sections, with code blocks, and keep the style pragmatic and actionable so a single dev can implement the MVP from it.
+1. Executive summary / PRD (clean & focused)
+Purpose
+AI Wallet Guard helps everyday crypto users protect themselves from scams by analyzing wallet activity and tokens on Polygon, combining deterministic on-chain heuristics with an LLM-powered safety classifier and human-friendly explanations.
+
+Target users / personas
+Retail crypto users who connect with MetaMask / WalletConnect (non-technical).
+
+Power users and traders who want quick wallet risk summaries.
+
+Security-conscious DeFi users and builders who want to vet contracts and tokens.
+
+Core problem
+Users cannot easily judge whether tokens or contracts interacting with their wallet are scams, rug-pulls, or otherwise risky. They need an automated, trustworthy, explainable guard.
+
+MVP goals (what success looks like)
+Accurate risk classification for tokens/contracts (precision-focused).
+
+Quick wallet analysis UI: connect wallet → see risk report for holdings + suspicious transactions.
+
+Non-invasive: never ask for private keys / never hold funds.
+
+Deliver human-readable explanations and recommended user actions.
+
+MVP features
+Wallet connect (Polygon mainnet) and basic profile view.
+
+Fetch recent transactions and token holdings.
+
+Deterministic on-chain heuristics (ownership concentration, liquidity pool age, token renounce status, code size, unusual approvals).
+
+LLM-based classification + concise natural-language risk explanation.
+
+Risk scoring & categorization (Safe / Caution / High Risk).
+
+Store analysis history and allow re-run.
+
+Shareable report link (read-only).
+
+Out-of-scope for MVP
+On-chain transaction blocking (wallet-level tx interception).
+
+Automated trading or smart contract modification.
+
+Custodial funds or key management.
+
+2. Tech stack (recommended, pragmatic choices)
+Frontend: React (Vite) + TypeScript
+
+Wallet libs: wagmi, @rainbow-me/rainbowkit (for nice UX) OR web3modal + walletconnect/web3modal
+
+Ethereum library: ethers.js
+
+Backend: Node.js + TypeScript + Express or Fastify
+
+Database: Postgres (via Supabase or managed RDS) OR MongoDB Atlas (NoSQL). (I recommend Postgres.)
+
+On-chain data provider: Alchemy / QuickNode / Infura — need Polygon mainnet RPC + token metadata / indexer APIs. Optionally, use The Graph subgraphs for token/pair data.
+
+Multicall: @0xsequence/multicall or call Multicall2 contract for batching.
+
+AI/LLM: OpenAI (gpt-4o/gpt-4o-mini or text-davinci style) or Anthropic Claude. Use OpenAI for best tooling. Use streaming for UI if supported.
+
+Job queue: BullMQ + Redis (for long-running analyses, retries).
+
+Auth: optional minimal (email/OTP) if you want user accounts; otherwise ephemeral sessions.
+
+Deployment: Frontend on Vercel; Backend on Railway, Render, or AWS (ECS/Fargate). DB in managed cloud.
+
+Observability: Sentry (errors), Prometheus/Grafana or hosted metrics, and logs in Datadog or LogDNA.
+
+CI/CD: GitHub Actions
+
+Containerization: Docker + docker-compose for local dev.
+
+3. Architecture (high level)
+Frontend (React): connects wallet, displays results, calls backend.
+
+Backend (Express): receives address, orchestrates analysis pipeline:
+
+Fetch on-chain data (tx history, token balances, pair liquidity, approvals, contract bytecode, contract creation date).
+
+Apply deterministic heuristics to produce features.
+
+Call LLM with structured prompt to classify & explain.
+
+Combine heuristic score + LLM confidence into final risk score.
+
+Save to DB and return report.
+
+Job queue for heavy analyses.
+
+Notification service (optional) to push alerts via email / WebPush.
+
+Data storage: asset tables, analysis results, risk models, audit logs.
+
+(You can draw this as boxes: Frontend → Backend (API) → On-chain provider + LLM → DB → Queue/Worker)
+
+4. Detailed implementation tasks (ordered; no time estimates)
+A. Setup
+
+Create project repo(s): frontend & backend.
+
+Create accounts: Alchemy/QuickNode RPC (Polygon mainnet), OpenAI, chosen DB provider, Sentry.
+
+Add environment variables secrets handling.
+
+B. Backend core
+
+Scaffold Node + TypeScript server.
+
+Implement RPC client wrapper (Alchemy/QuickNode) using ethers.js Provider — connect to Polygon mainnet by RPC URL env var.
+
+Implement on-chain fetch functions:
+
+getTransactions(address, fromBlock?)
+
+getTokenBalances(address)
+
+getTokenTransfers(address)
+
+getContractBytecode(address)
+
+getTokenMetadata(contractAddress) (name, symbol, decimals)
+
+getPairLiquidity(contractAddress / pairAddress)
+
+Implement deterministic heuristics module (see next section).
+
+Integrate OpenAI client.
+
+Implement API endpoints: /analyze/wallet, /analysis/:id, /health
+
+Add DB models & persistence.
+
+Add background worker to perform analysis asynchronously if necessary, with immediate response placeholder.
+
+Add tests for fetchers and heuristics.
+
+C. Frontend
+
+Scaffold React + TypeScript + Vite.
+
+Install wagmi + RainbowKit & ethers.
+
+Add ConnectWallet component and show wallet address on connect (Polygon mainnet).
+
+Call POST /analyze/wallet with connected address; poll for result if async.
+
+Display report UI: headings, risk score, flagged tokens, explanation, recommended actions.
+
+D. Quality & Security
+
+Input validation for addresses.
+
+Rate limiting on API.
+
+Sanitize LLM outputs; parse JSON schema strictly.
+
+E. Deployment
+
+Setup GitHub Actions for CI (lint, tests).
+
+Deploy frontend to Vercel and backend to Railway/Render with environment variables.
+
+5. Deterministic on-chain heuristics (features to compute)
+Calculate feature vector for each token or contract using these heuristics:
+
+Token-level:
+
+contractCreationDate — very new tokens are riskier.
+
+liquidityAge — time since liquidity locked or pool creation.
+
+liquidityAmount — low liquidity increases risk.
+
+ownerHoldingPercent — % of total supply held by top holder(s).
+
+ownerCount — number of unique holders.
+
+totalTxCount — unusually few txs may be suspicious.
+
+transferPatterns — many small buys then dump patterns.
+
+isCodeEmpty — contracts with no code (EOA) vs locked/uncommon bytecode.
+
+hasMintFunction — contract ABI exposes mint/upgrade functions.
+
+isRenounced — true if ownership renounced (check renounce events).
+
+isVerified — whether contract source is verified on polygonscan.
+
+isVerifiedProxy — proxy patterns may be suspicious if admin functions exist.
+
+suspiciousApprovals — tokens with unlimited approvals to unknown addresses.
+
+Wallet-level:
+
+recentHighRiskTxs — interactions with flagged contracts.
+
+suddenApprovalsToNewContracts
+
+swappedIntoLowLiquidityToken
+
+Combine into normalized heuristic score H in [0..1].
+
+6. AI design & prompts
+LLM tasks
+Binary classification: Is this token/contract likely a scam? (yes/no/uncertain)
+
+Risk explanation: Provide concise human-readable reasoning with bullet points.
+
+Safety action suggestions: "Immediate actions" and "Long-term advice".
+
+Structured JSON output: risk level, confidence, reasons[], recommended_actions[].
+
+Example LLM system prompt (backend sends to OpenAI)
+typescript
+Copy code
+You are an expert blockchain security analyst. Given the following structured JSON features about a token or contract, produce a JSON object strictly following this schema:
+
+{
+  "risk_level": "SAFE" | "CAUTION" | "HIGH_RISK",
+  "confidence": number (0-1),
+  "reasons": [string],
+  "recommended_actions": [string],
+  "explain_short": string (one-sentence summary)
+}
+
+Do NOT include any additional text. Only return valid JSON.
+
+Input features:
+{
+  "contract_address": "0x...",
+  "contract_creation_date": "2025-11-01T12:00:00Z",
+  "is_verified": true,
+  "has_mint_function": false,
+  "owner_holding_percent": 62.4,
+  "liquidity_amount_usd": 1200,
+  "liquidity_age_days": 3,
+  "total_holders": 230,
+  "recent_large_transfers": [{"from":"0x...","to":"0x...","amount":...}],
+  "suspicious_approvals": true,
+  "bytecode_size": 2456,
+  "additional_notes": "Deployer uses new wallet never seen on-chain"
+}
+Few-shot examples (include in prompt to improve accuracy)
+Example 1: verified token, old liquidity, low owner %, expected SAFE...
+
+Example 2: new token, very small liquidity, owner holds 90% -> HIGH_RISK...
+
+(Include 2–4 short examples to improve LLM classification.)
+
+Post-LLM validation
+Parse JSON, verify all fields present.
+
+If LLM returns non-JSON, fallback to deterministic binary heuristics.
+
+7. Risk scoring (deterministic + AI fusion)
+Combine heuristic score H and LLM classification:
+
+Pseudocode:
+
+python
+Copy code
+# H in [0,1] where 1 means risky via heuristics
+# L is LLM predicted risk level with confidence C in [0,1]
+
+if L.risk_level == "HIGH_RISK":
+    llm_score = 1.0 * L.confidence
+elif L.risk_level == "CAUTION":
+    llm_score = 0.6 * L.confidence
+else:
+    llm_score = 0.1 * L.confidence
+
+final_score = clamp( 0, 1, alpha * H + (1 - alpha) * llm_score )
+# choose alpha e.g. 0.5 to balance heuristics and LLM
+Map final_score to categories:
+
+0.0 - 0.3: SAFE
+
+0.31 - 0.6: CAUTION
+
+0.61 - 1.0: HIGH_RISK
+
+Include "explain_short" built from top 2 reasons.
+
+Worked example (numbers):
+
+H = 0.8 (owner 70%, liquidity low)
+
+L = HIGH_RISK, confidence 0.9 => llm_score = 0.9
+
+final_score = 0.50.8 + 0.50.9 = 0.85 => HIGH_RISK.
+
+8. API design (REST examples)
+POST /api/analyze/wallet
+Request:
+
+json
+Copy code
+{
+  "address": "0xAbc123..."
+}
+Response (async):
+
+json
+Copy code
+{
+  "analysis_id": "uuid",
+  "status": "PENDING"
+}
+Then GET /api/analysis/:id returns:
+
+json
+Copy code
+{
+  "analysis_id": "uuid",
+  "address": "0xAbc123...",
+  "summary": {
+    "final_score": 0.78,
+    "risk_level": "HIGH_RISK",
+    "top_reasons": ["owner holds 72%","liquidity low and new"],
+    "recommendation": "Stop interacting with token, remove approvals, move funds to safe wallet"
+  },
+  "token_reports": [
+    {
+      "contract_address": "0xToken...",
+      "risk_level": "HIGH_RISK",
+      "confidence": 0.92,
+      "reasons": [...],
+      "recommended_actions": [...]
+    }
+  ],
+  "analysis_timestamp": "2025-11-25T09:12:00Z"
+}
+POST /api/analyze/token
+Request:
+
+json
+Copy code
+{ "contract": "0xToken..." }
+Security & rate limiting headers
+Require API key or token for client requests (for public service, use per-IP / per-wallet rate limits).
+
+9. DB schema (Postgres example; simplified)
+Tables:
+
+users (optional): id, email, created_at
+
+wallets: id, user_id nullable, address, created_at, last_analyzed_at
+
+analyses: id, wallet_id, status, final_score, risk_level, created_at
+
+token_reports: id, analysis_id, contract_address, score, risk_level, llm_confidence, heuristic_score, details jsonb
+
+contracts: contract_address primary, metadata jsonb, first_seen timestamp
+
+audit_logs: id, action, payload jsonb, created_at
+
+Example SQL (token_reports):
+
+sql
+Copy code
+CREATE TABLE token_reports (
+  id uuid PRIMARY KEY,
+  analysis_id uuid REFERENCES analyses(id),
+  contract_address text NOT NULL,
+  score numeric,
+  risk_level text,
+  llm_confidence numeric,
+  heuristic_score numeric,
+  details jsonb,
+  created_at timestamptz DEFAULT now()
+);
+10. Sample React code: connect to Polygon mainnet (Wagmi + RainbowKit + ethers)
+Install:
+
+nginx
+Copy code
+npm install react react-dom vite typescript @wagmi/core wagmi ethers @rainbow-me/rainbowkit
+Minimal file src/main.tsx:
+
+tsx
+Copy code
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { WagmiConfig, createClient, configureChains } from "wagmi";
+import { publicProvider } from 'wagmi/providers/public'
+import { mainnet, polygon, polygonMumbai } from "wagmi/chains";
+import { getDefaultWallets, RainbowKitProvider } from "@rainbow-me/rainbowkit";
+import '@rainbow-me/rainbowkit/styles.css';
+import App from "./App";
+
+const { chains, provider } = configureChains(
+  [polygon],
+  [publicProvider()]
+);
+
+const { connectors } = getDefaultWallets({
+  appName: "AI Wallet Guard",
+  chains
+});
+
+const wagmiClient = createClient({
+  autoConnect: true,
+  connectors,
+  provider
+});
+
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <WagmiConfig client={wagmiClient}>
+      <RainbowKitProvider chains={chains}>
+        <App />
+      </RainbowKitProvider>
+    </WagmiConfig>
+  </React.StrictMode>
+);
+src/App.tsx:
+
+tsx
+Copy code
+import React from "react";
+import { useAccount } from 'wagmi';
+import { ConnectButton } from "@rainbow-me/rainbowkit";
+
+export default function App() {
+  const { address, isConnected } = useAccount();
+
+  const analyzeWallet = async () => {
+    if (!address) return;
+    const res = await fetch('/api/analyze/wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address })
+    });
+    const data = await res.json();
+    console.log('analysis started', data);
+  }
+
+  return (
+    <div style={{ padding: 32 }}>
+      <h1>AI Wallet Guard</h1>
+      <ConnectButton />
+      {isConnected && (
+        <>
+          <p>Connected: {address}</p>
+          <button onClick={analyzeWallet}>Analyze this wallet</button>
+        </>
+      )}
+    </div>
+  );
+}
+Notes:
+
+The example uses the public provider for simplicity. For production, replace with Alchemy/QuickNode:
+
+ts
+Copy code
+import { alchemyProvider } from 'wagmi/providers/alchemy';
+const { chains, provider } = configureChains(
+  [polygon],
+  [alchemyProvider({ apiKey: process.env.VITE_ALCHEMY_API_KEY }), publicProvider()]
+);
+11. Sample Node.js/Express endpoint (TypeScript) — minimal
+Dependencies:
+
+nginx
+Copy code
+npm install express axios ethers openai pg
+src/server.ts:
+
+ts
+Copy code
+import express from 'express';
+import { ethers } from 'ethers';
+import { OpenAIApi, Configuration } from 'openai';
+import pg from 'pg';
+
+const app = express();
+app.use(express.json());
+
+const ALCHEMY_RPC = process.env.ALCHEMY_RPC!;
+const provider = new ethers.providers.JsonRpcProvider(ALCHEMY_RPC);
+
+const openai = new OpenAIApi(new Configuration({ apiKey: process.env.OPENAI_API_KEY }));
+
+app.post('/api/analyze/wallet', async (req, res) => {
+  const address = req.body.address;
+  if (!address || !ethers.utils.isAddress(address)) return res.status(400).send({ error: 'invalid address' });
+
+  // 1. fetch token balances (example using Alchemy's token API preferred; fallback basic)
+  // Placeholder: get internal token list by scanning ERC20 Transfer events (complex).
+  // For MVP, fetch last N transactions and look for token transfers.
+  const history = await provider.getHistory(address, /* fromBlock */ undefined, /* toBlock */ undefined);
+
+  // TODO: extract tokens, for each token call heuristics, then call LLM.
+
+  // Synchronous minimal response:
+  const analysisId = 'analysis-' + Date.now();
+  // enqueue background worker to compute full analysis...
+  res.json({ analysis_id: analysisId, status: 'PENDING' });
+});
+
+app.listen(process.env.PORT || 3000, () => console.log('server up'));
+This is intentionally minimal — for production, you should:
+
+Use Alchemy/QuickNode token endpoints to get token balances & transfers quickly.
+
+Use Multicall to read many token balances in one RPC call.
+
+12. On-chain data fetching patterns & tips
+Use provider getLogs to fetch Transfer topics for ERC20 token transfers: topic 0xddf252....
+
+Use multicall for batch balanceOf and totalSupply calls.
+
+Use Polygonscan/APIs for contract verification metadata (source code verified).
+
+Use The Graph for DEX pair queries (liquidity) if available.
+
+For contract ownership / renounce detection, look for OwnershipTransferred events or owner() function.
+
+13. Security considerations & threat model
+NEVER ask for user's private key or seed phrase. Only wallet connect via browser extension or WalletConnect.
+
+Do not send sensitive wallet activity to untrusted 3rd-party LLMs without sanitization. For privacy, strip real addresses in prompts when possible or use hashed representations.
+
+Rate-limit LLM usage and sanitize outputs; don't blindly act on AI output.
+
+Validate and sanitize all on-chain data to avoid injection like unexpected token metadata.
+
+Sign all important operations server-side with limited secrets and keep keys in secret manager.
+
+Protect API keys (Alchemy/OpenAI) — do not expose in frontend.
+
+14. Testing strategy
+Unit tests for heuristics module (edge cases: renounced token, proxy patterns).
+
+Integration tests for fetchers using mocked provider responses.
+
+End-to-end test: connect wallet, run analysis, confirm UI shows expected categories.
+
+Load tests to identify bottlenecks with many concurrent analyses.
+
+15. Observability & costs
+Track metrics: analyses per day, average LLM tokens per analysis, API error rates.
+
+LLM costs: minimize prompt tokens via structured JSON and few-shot examples only when needed; use smaller model for classification with deterministic heuristics fallback.
+
+Cache results per wallet for a short TTL (e.g., 1 day) to reduce repeated cost.
+
+16. Roadmap (v2+ ideas)
+Real-time wallet monitoring & push alerts (WebPush, Telegram).
+
+Integration with wallet UIs to show warnings before signing (via WalletConnect plugin).
+
+Token watchlists & community flags.
+
+On-chain automated heuristics learning: train a classifier from labeled data.
+
+Browser extension for instant warnings.
+
+17. Deployment & operational checklist (final)
+ Create Alchemy/QuickNode account & get Polygon mainnet RPC URL.
+
+ Obtain OpenAI API key and configure usage quotas.
+
+ Initialize DB and run migrations.
+
+ Configure Sentry & monitoring.
+
+ Setup GitHub Actions: lint → test → build → deploy.
+
+ Deploy backend with env vars & secrets in secret manager.
+
+ Deploy frontend to Vercel and configure domain & HTTPS.
+
+ Verify contract scanning by testing with known scam & safe tokens.
+
+ Run security review and privacy review.
+
+18. Example prompts for AI components (copy-ready)
+Classification prompt (short)
+javascript
+Copy code
+System: You are a blockchain security analyst. Output ONLY JSON matching schema:
+{ "risk_level":"SAFE|CAUTION|HIGH_RISK", "confidence":0.0-1.0, "reasons":[...], "recommended_actions":[...], "explain_short": "..." }
+
+User: Here are features: <paste JSON features>
+Explanation prompt (for UI)
+pgsql
+Copy code
+Explain in plain language (<= 90 chars for headline, <= 3 bullets) why this token is risky, and how a user can reduce risk. Use simple words; assume user is not technical.
+19. Example heuristic checklist to implement immediately
+Get contract creation timestamp and compare to now. Flag if < 7 days old.
+
+Get liquidity pool USD value; flag if < $5,000 (configurable threshold).
+
+Compute top 3 holders percentage; flag if > 50%.
+
+Check if owner() exists and is not zero address.
+
+Check transfer event frequency — abnormal spikes.
+
+20. UX copy examples (for UI)
+High risk label: “HIGH RISK — Stop interacting. Remove approvals, move funds.”
+
+Caution label: “CAUTION — Read reasons below before trading.”
+
+Safe label: “SAFE — No immediate red flags found.”
+
+21. Final deliverables you can ask the dev/LLM to produce next
+Complete repo scaffolding (frontend + backend) with working wallet connect and stubbed analyze endpoint.
+
+Implement one full token analysis flow (fetch token, compute heuristics, call LLM, show result).
+
+Add DB persistence and analysis history pages.
+
+End-to-end tests and GitHub Actions.
